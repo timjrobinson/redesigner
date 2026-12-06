@@ -1,0 +1,8 @@
+{
+  "name": "redesigner",
+  "version": "1.0.0",
+  "description": "Send your website to many AI models at once and compare their front page redesigns.",
+  "private": true,
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20.12" }
+}

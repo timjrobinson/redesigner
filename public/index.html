@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redesigner</title>
+<style>
+  :root {
+    --bg: #0f1012; --panel: #17181c; --panel2: #1e2025; --line: #2a2d34; --text: #ececf1; --dim: #9a9ca6;
+    --accent: #ff6a3d; --accent-ink: #1a0c06; --ok: #4ade80; --bad: #f87171; --warn: #fbbf24;
+    --radius: 10px; font-synthesis: none; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: inherit; }
+  .app { display: grid; grid-template-columns: 380px 1fr; height: 100vh; }
+  aside { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  .brand { padding: 18px 20px 6px; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+  .brand span { color: var(--accent); }
+  .tagline { padding: 0 20px 14px; color: var(--dim); font-size: 13px; }
+  .side-scroll { overflow-y: auto; padding: 0 20px 20px; flex: 1; min-height: 0; }
+  label { display: block; font-size: 12px; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 16px 0 6px; }
+  input[type=text], input[type=search], textarea {
+    width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; outline: none;
+  }
+  input:focus, textarea:focus { border-color: var(--accent); }
+  textarea { resize: vertical; min-height: 96px; }
+  .btn { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; white-space: nowrap; }
+  .btn:hover { border-color: #4a4e58; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; width: 100%; padding: 11px; margin-top: 16px; font-size: 15px; }
+  .btn.primary:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.small { padding: 4px 9px; font-size: 12px; }
+  .btn.on { border-color: var(--accent); color: var(--accent); }
+  .banner { margin: 0 20px 10px; padding: 10px 12px; border-radius: 8px; background: #3a2a10; border: 1px solid #6b4d14; color: #fde9b8; font-size: 13px; }
+  .banner code { background: #0006; padding: 1px 5px; border-radius: 4px; }
+  .error-text { color: var(--bad); font-size: 13px; margin-top: 8px; min-height: 1em; }
+
+  .picked { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .chip { background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 6px 2px 10px; font-size: 12px; display: flex; align-items: center; gap: 4px; }
+  .chip button { background: none; border: 0; color: var(--dim); padding: 0 4px; font-size: 14px; line-height: 1; }
+  .chip button:hover { color: var(--bad); }
+  .models { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); max-height: 290px; overflow-y: auto; margin-top: 6px; }
+  .model { display: flex; align-items: center; gap: 9px; padding: 6px 10px; border-bottom: 1px solid #1c1e23; cursor: pointer; }
+  .model:hover { background: var(--panel2); }
+  .model input { accent-color: var(--accent); flex: none; }
+  .model .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .model .p { color: var(--dim); font-size: 11px; flex: none; font-variant-numeric: tabular-nums; }
+  .hint { color: var(--dim); font-size: 12px; margin-top: 6px; }
+
+  .history a { display: block; padding: 8px 10px; border-radius: 8px; text-decoration: none; border: 1px solid transparent; }
+  .history a:hover { background: var(--panel2); }
+  .history a.cur { border-color: var(--line); background: var(--panel2); }
+  .history .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .history .s { color: var(--dim); font-size: 12px; }
+
+  main { overflow-y: auto; padding: 24px 28px 60px; min-width: 0; }
+  .empty { height: 100%; display: grid; place-items: center; text-align: center; color: var(--dim); }
+  .empty h2 { color: var(--text); font-size: 26px; letter-spacing: -0.02em; margin: 0 0 8px; }
+  .empty ol { text-align: left; display: inline-block; line-height: 2; }
+  .run-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 6px; }
+  .run-head h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+  .run-head .actions { margin-left: auto; display: flex; gap: 8px; flex: none; }
+  .run-meta { color: var(--dim); font-size: 13px; margin-bottom: 6px; }
+  .run-meta a { color: var(--dim); }
+  .features { color: var(--dim); font-size: 13px; margin-bottom: 18px; max-width: 90ch; white-space: pre-wrap; }
+  .notice { padding: 10px 12px; border-radius: 8px; margin-bottom: 16px; font-size: 13px; border: 1px solid; }
+  .notice.bad { background: #3a1414; border-color: #6b1f1f; color: #fecaca; }
+  .notice.warn { background: #3a2a10; border-color: #6b4d14; color: #fde9b8; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .card.fav { border-color: var(--accent); }
+  .thumb { position: relative; aspect-ratio: 16 / 10; overflow: hidden; background: #fff; cursor: pointer; display: block; width: 100%; border: 0; padding: 0; }
+  .thumb iframe { position: absolute; top: 0; left: 0; width: 1280px; height: 800px; border: 0; transform-origin: 0 0; pointer-events: none; }
+  .thumb:hover::after { content: "Open"; position: absolute; inset: 0; display: grid; place-items: center; background: #000a; color: #fff; font-weight: 700; font-size: 16px; }
+  .thumb.state { background: var(--panel2); cursor: default; display: grid; place-items: center; text-align: center; padding: 18px; color: var(--dim); }
+  .thumb.state:hover::after { content: none; }
+  .thumb.state .big { font-size: 15px; color: var(--text); margin-bottom: 4px; }
+  .thumb.state.err .big { color: var(--bad); }
+  .thumb.state .msg { font-size: 12px; overflow-wrap: anywhere; max-height: 7.5em; overflow: hidden; }
+  .spinner { width: 22px; height: 22px; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .9s linear infinite; margin: 0 auto 10px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .card-foot { padding: 10px 12px; display: flex; align-items: center; gap: 8px; }
+  .card-foot .who { flex: 1; min-width: 0; }
+  .card-foot .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card-foot .stat { color: var(--dim); font-size: 12px; }
+  .star { background: none; border: 0; font-size: 20px; color: #555a66; padding: 2px 4px; line-height: 1; }
+  .star.on { color: var(--accent); }
+
+  .viewer { position: fixed; inset: 0; background: var(--bg); z-index: 10; display: none; flex-direction: column; }
+  .viewer.open { display: flex; }
+  .vbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  .vbar select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; max-width: 320px; }
+  .vbar .sp { flex: 1; }
+  .vbody { flex: 1; min-height: 0; display: flex; }
+  .stage { flex: 1; min-width: 0; background: #08080a; display: flex; justify-content: center; }
+  .stage iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+  .vside { width: 300px; border-left: 1px solid var(--line); background: var(--panel); padding: 14px; overflow-y: auto; }
+  .vside textarea { min-height: 150px; }
+  .vside p { color: var(--dim); font-size: 12px; }
+  .vside code { display: block; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-size: 11px; overflow-wrap: anywhere; user-select: all; }
+
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 20px; width: min(720px, 92vw); }
+  dialog::backdrop { background: #000a; }
+  dialog h3 { margin: 0 0 6px; }
+  dialog p { color: var(--dim); margin: 0 0 12px; font-size: 13px; }
+  dialog textarea { min-height: 300px; font: 12px/1.5 ui-monospace, monospace; }
+  dialog .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+  .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-weight: 600; z-index: 30; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  @media (max-width: 860px) { .app { grid-template-columns: 1fr; height: auto; } aside { border-right: 0; } .side-scroll { overflow: visible; } main { overflow: visible; } .vside { display: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand">Re<span>designer</span></div>
+    <div class="tagline">One brief, many models, pick the best front page.</div>
+    <div class="banner" id="keyBanner" hidden>No OpenRouter key found. Copy <code>.env.example</code> to <code>.env</code>, add <code>OPENROUTER_API_KEY</code>, then restart.</div>
+    <div class="side-scroll">
+      <form id="form">
+        <label for="url">Website URL</label>
+        <input type="text" id="url" placeholder="yoursite.com" autocomplete="url" required>
+        <label for="features">What do you want in the new version?</label>
+        <textarea id="features" placeholder="e.g. Bolder and more modern, a clear hero with one call to action, pricing table, dark mode, keep our orange…"></textarea>
+        <label>Models <span id="count"></span></label>
+        <div class="picked" id="picked"></div>
+        <input type="search" id="search" placeholder="Search OpenRouter models…">
+        <div class="models" id="models"><div class="hint" style="padding:10px">Loading models…</div></div>
+        <div class="hint">Newest first. Price is per million output tokens; a page is usually 5–20k tokens.</div>
+        <button class="btn primary" id="go" type="submit">Generate redesigns</button>
+        <div class="error-text" id="formError"></div>
+      </form>
+      <label>Past runs</label>
+      <div class="history" id="history"><div class="hint">Nothing yet.</div></div>
+    </div>
+  </aside>
+  <main id="main"></main>
+</div>
+
+<div class="viewer" id="viewer">
+  <div class="vbar">
+    <button class="btn" id="vClose">← Back</button>
+    <button class="btn" id="vPrev" title="Previous (←)">‹</button>
+    <select id="vSelect"></select>
+    <button class="btn" id="vNext" title="Next (→)">›</button>
+    <span class="sp"></span>
+    <button class="btn small" data-w="100%">Desktop</button>
+    <button class="btn small" data-w="820px">Tablet</button>
+    <button class="btn small" data-w="390px">Phone</button>
+    <a class="btn" id="vOpen" target="_blank" rel="noopener">Open in new tab ↗</a>
+    <button class="btn" id="vFav">☆ Favorite</button>
+  </div>
+  <div class="vbody">
+    <div class="stage"><iframe id="vFrame" sandbox="allow-scripts allow-popups allow-forms" title="Design preview"></iframe></div>
+    <div class="vside">
+      <label style="margin-top:0" for="vNotes">What do you like about this one?</label>
+      <textarea id="vNotes" placeholder="e.g. Love the hero and the nav. Pricing cards are great. Not the footer."></textarea>
+      <p>Notes are saved automatically and go into the agent prompt, so you can mix the best parts of several designs.</p>
+      <label>File</label>
+      <code id="vPath"></code>
+      <button class="btn" id="vCopyOne" style="margin-top:12px;width:100%">Copy prompt for just this design</button>
+    </div>
+  </div>
+</div>
+
+<dialog id="promptDlg">
+  <h3>Prompt for your coding agent</h3>
+  <p>Paste this into Claude Code, Cursor, or whichever agent works on your site's codebase. Edit freely first.</p>
+  <textarea id="promptText"></textarea>
+  <div class="row"><button class="btn" id="promptClose">Close</button><button class="btn on" id="promptCopy">Copy</button></div>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k);
+  return e;
+};
+const api = async (path, body) => {
+  const res = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+};
+const toast = (msg) => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1800); };
+const copy = async (text, msg = 'Copied') => { try { await navigator.clipboard.writeText(text); toast(msg); } catch { toast('Copy failed, select and copy manually'); } };
+
+let models = [];
+let selected = new Set(JSON.parse(localStorage.getItem('rd.models') || '[]'));
+let run = null;
+let pollTimer = null;
+let viewing = null; // model id open in the viewer
+
+// ---------- model picker ----------
+const fmtPrice = (m) => (m.priceOut ? `$${m.priceOut < 10 ? m.priceOut.toFixed(2) : Math.round(m.priceOut)}/M` : 'free');
+function renderModels() {
+  const q = $('search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = models.filter((m) => q.every((w) => (m.id + ' ' + m.name).toLowerCase().includes(w))).slice(0, 150);
+  $('models').replaceChildren(...(list.length ? list.map((m) =>
+    el('label', { class: 'model', title: m.id, style: 'margin:0;text-transform:none;letter-spacing:0;font-weight:400;font-size:13px;color:inherit' },
+      el('input', { type: 'checkbox', checked: selected.has(m.id), onchange: (e) => { e.target.checked ? selected.add(m.id) : selected.delete(m.id); renderPicked(); } }),
+      el('span', { class: 'n' }, m.name),
+      el('span', { class: 'p' }, fmtPrice(m)))) : [el('div', { class: 'hint', style: 'padding:10px' }, 'No models match.')]));
+}
+function renderPicked() {
+  localStorage.setItem('rd.models', JSON.stringify([...selected]));
+  $('count').textContent = selected.size ? `· ${selected.size} selected` : '';
+  $('picked').replaceChildren(...[...selected].map((id) =>
+    el('span', { class: 'chip', title: id }, models.find((m) => m.id === id)?.name || id,
+      el('button', { type: 'button', 'aria-label': 'Remove', onclick: () => { selected.delete(id); renderPicked(); renderModels(); } }, '×'))));
+}
+$('search').addEventListener('input', renderModels);
+
+// ---------- runs ----------
+async function loadHistory() {
+  const list = await api('/api/runs');
+  $('history').replaceChildren(...(list.length ? list.map((r) =>
+    el('a', { href: '#' + r.id, class: run && run.id === r.id ? 'cur' : '' },
+      el('div', { class: 't' }, r.title || r.url),
+      el('div', { class: 's' }, `${new Date(r.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} · ${r.done}/${r.total} designs${r.status === 'done' ? '' : ' · ' + r.status}`))) :
+    [el('div', { class: 'hint' }, 'Nothing yet.')]));
+}
+
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('formError').textContent = '';
+  $('go').disabled = true;
+  try {
+    const r = await api('/api/runs', { url: $('url').value, features: $('features').value, models: [...selected] });
+    location.hash = r.id;
+  } catch (err) { $('formError').textContent = err.message; }
+  $('go').disabled = false;
+});
+
+async function openRun(id) {
+  clearTimeout(pollTimer);
+  closeViewer();
+  if (!id) { run = null; renderRun(); loadHistory(); return; }
+  try { run = await api('/api/runs/' + id); } catch { run = null; }
+  cards.clear();
+  $('main').replaceChildren();
+  renderRun();
+  loadHistory();
+  schedule();
+}
+const active = () => run && (run.status === 'researching' || run.status === 'generating');
+function schedule() {
+  clearTimeout(pollTimer);
+  if (!active()) return;
+  pollTimer = setTimeout(async () => {
+    const id = run.id;
+    try { const fresh = await api('/api/runs/' + id); if (run && run.id === id) { run = fresh; renderRun(); if (!active()) loadHistory(); } } catch {}
+    schedule();
+  }, 1500);
+}
+
+const cards = new Map();
+const secs = (ms) => (ms >= 60000 ? `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s` : `${Math.round(ms / 1000)}s`);
+const fileUrl = (r) => `/runs/${run.id}/${r.file}`;
+
+function renderRun() {
+  const main = $('main');
+  if (!run) {
+    main.replaceChildren(el('div', { class: 'empty' }, el('div', {},
+      el('h2', {}, 'See your site redesigned, many times over'),
+      el('ol', {},
+        el('li', {}, 'Enter your website URL and what you want from the new version.'),
+        el('li', {}, 'Pick the models to compete.'),
+        el('li', {}, 'Redesigner researches your site and each model builds a front page.'),
+        el('li', {}, 'Favorite the best, note what you like, and hand the prompt to your coding agent.')))));
+    return;
+  }
+  let head = main.querySelector('.head');
+  if (!head) { head = el('div', { class: 'head' }); const grid = el('div', { class: 'grid' }); main.replaceChildren(head, grid); }
+  const grid = main.querySelector('.grid');
+  const done = run.results.filter((r) => r.status === 'done').length;
+  const failed = run.results.filter((r) => r.status === 'error').map((r) => r.model);
+  const cost = run.results.reduce((s, r) => s + (r.cost || 0), 0);
+  const status = run.status === 'researching' ? `Researching the site… ${run.step || ''}` :
+    run.status === 'generating' ? `Generating: ${done} of ${run.results.length} finished` : `${done} of ${run.results.length} designs`;
+  head.replaceChildren(...[
+    el('div', { class: 'run-head' },
+      el('h1', {}, run.title || run.url),
+      el('div', { class: 'actions' },
+        failed.length > 0 && !active() && run.research ? el('button', { class: 'btn', onclick: () => regenerate(failed) }, `Retry ${failed.length} failed`) : null,
+        selected.size && !active() && run.research ? el('button', { class: 'btn', title: 'Run the models currently ticked in the sidebar against this same research', onclick: addSelected }, 'Add selected models') : null,
+        done ? el('button', { class: 'btn on', onclick: () => showPrompt() }, 'Agent prompt') : null)),
+    el('div', { class: 'run-meta' },
+      el('a', { href: run.url, target: '_blank', rel: 'noopener' }, run.url), ` · ${status}`,
+      run.research ? [' · researched ', String(run.research.pages), ' pages (', el('a', { href: `/runs/${run.id}/research.md`, target: '_blank' }, 'view brief'), ')'] : null,
+      cost ? ` · $${cost.toFixed(3)} spent` : null),
+    run.features ? el('div', { class: 'features' }, '“' + run.features.trim() + '”') : null,
+    run.error ? el('div', { class: 'notice bad' }, run.error) : null,
+    run.research?.warning ? el('div', { class: 'notice warn' }, run.research.warning) : null
+  ].filter(Boolean));
+
+  for (const r of run.results) {
+    const sig = [r.status, r.file, r.ms, r.favorite, r.error].join('|');
+    let card = cards.get(r.model);
+    if (!card) { card = el('div', { class: 'card' }); cards.set(r.model, card); grid.append(card); }
+    if (card.dataset.sig !== sig) {
+      card.dataset.sig = sig;
+      card.className = 'card' + (r.favorite ? ' fav' : '');
+      let thumb;
+      if (r.status === 'done') {
+        thumb = el('button', { class: 'thumb', 'aria-label': `Open ${r.name}`, onclick: () => openViewer(r.model) },
+          el('iframe', { src: fileUrl(r), sandbox: 'allow-scripts', loading: 'lazy', tabindex: '-1', scrolling: 'no', title: '' }));
+        fit(thumb);
+      } else if (r.status === 'error') {
+        thumb = el('div', { class: 'thumb state err' }, el('div', {}, el('div', { class: 'big' }, 'Failed'), el('div', { class: 'msg' }, r.error || 'Unknown error'),
+          run.research && !active() ? el('button', { class: 'btn small', style: 'margin-top:10px', onclick: () => regenerate([r.model]) }, 'Retry') : null));
+      } else {
+        thumb = el('div', { class: 'thumb state' }, el('div', {}, el('div', { class: 'spinner' }), el('div', { class: 'big live' })));
+      }
+      card.replaceChildren(thumb, el('div', { class: 'card-foot' },
+        el('div', { class: 'who' }, el('div', { class: 'name', title: r.model }, r.name), el('div', { class: 'stat' })),
+        r.status === 'done' ? el('button', { class: 'star' + (r.favorite ? ' on' : ''), title: 'Favorite', 'aria-pressed': String(!!r.favorite), onclick: () => setFav(r.model, !r.favorite) }, r.favorite ? '★' : '☆') : null));
+    }
+    const live = card.querySelector('.live');
+    if (live) live.textContent = r.status === 'pending' ? (run.status === 'researching' ? 'Waiting for research' : 'Queued') : r.chars ? `Writing… ${(r.chars / 1000).toFixed(1)}k chars` : r.thinking ? 'Thinking…' : 'Waiting for model…';
+    card.querySelector('.stat').textContent = r.status === 'done'
+      ? [secs(r.ms), r.cost != null ? `$${r.cost.toFixed(3)}` : null, r.truncated ? 'cut off early' : null].filter(Boolean).join(' · ')
+      : r.status === 'running' ? secs(Date.now() - r.startedAt) : r.model;
+  }
+}
+
+const ro = new ResizeObserver((entries) => { for (const e of entries) { const f = e.target.firstElementChild; if (f) f.style.transform = `scale(${e.contentRect.width / 1280})`; } });
+const fit = (thumb) => ro.observe(thumb);
+
+async function regenerate(list) {
+  try { run = await api(`/api/runs/${run.id}/generate`, { models: list }); renderRun(); schedule(); } catch (e) { toast(e.message); }
+}
+function addSelected() {
+  const have = new Set(run.results.filter((r) => r.status !== 'error').map((r) => r.model));
+  const list = [...selected].filter((m) => !have.has(m));
+  if (!list.length) return toast('All selected models are already in this run');
+  regenerate(list);
+}
+async function setFav(model, val) {
+  const r = run.results.find((x) => x.model === model);
+  r.favorite = val;
+  renderRun(); syncViewer();
+  api(`/api/runs/${run.id}/feedback`, { model, favorite: val }).catch((e) => toast(e.message));
+}
+
+// ---------- viewer ----------
+const doneResults = () => run.results.filter((r) => r.status === 'done');
+function openViewer(model) {
+  viewing = model;
+  const r = run.results.find((x) => x.model === model);
+  $('vSelect').replaceChildren(...doneResults().map((x) => el('option', { value: x.model, selected: x.model === model }, (x.favorite ? '★ ' : '') + x.name)));
+  $('vFrame').src = fileUrl(r);
+  $('vOpen').href = fileUrl(r);
+  $('vNotes').value = r.notes || '';
+  $('vPath').textContent = `${run.dir}/${r.file}`;
+  $('viewer').classList.add('open');
+  syncViewer();
+}
+function syncViewer() {
+  if (!viewing) return;
+  const r = run.results.find((x) => x.model === viewing);
+  $('vFav').textContent = r.favorite ? '★ Favorited' : '☆ Favorite';
+  $('vFav').classList.toggle('on', !!r.favorite);
+}
+function closeViewer() { saveNotes(); viewing = null; $('viewer').classList.remove('open'); $('vFrame').removeAttribute('src'); }
+function step(d) { const list = doneResults(); const i = list.findIndex((x) => x.model === viewing); saveNotes(); openViewer(list[(i + d + list.length) % list.length].model); }
+function saveNotes() {
+  if (!viewing || !run) return;
+  const r = run.results.find((x) => x.model === viewing);
+  const notes = $('vNotes').value;
+  if (!r || (r.notes || '') === notes) return;
+  r.notes = notes;
+  api(`/api/runs/${run.id}/feedback`, { model: viewing, notes }).catch((e) => toast(e.message));
+}
+$('vClose').onclick = closeViewer;
+$('vPrev').onclick = () => step(-1);
+$('vNext').onclick = () => step(1);
+$('vSelect').onchange = (e) => { saveNotes(); openViewer(e.target.value); };
+$('vFav').onclick = () => setFav(viewing, !run.results.find((x) => x.model === viewing).favorite);
+$('vNotes').addEventListener('blur', saveNotes);
+$('vCopyOne').onclick = () => { saveNotes(); copy(buildPrompt([run.results.find((x) => x.model === viewing)]), 'Prompt copied'); };
+for (const b of document.querySelectorAll('[data-w]')) b.onclick = () => { $('vFrame').style.width = b.dataset.w; };
+document.addEventListener('keydown', (e) => {
+  if (!viewing || $('promptDlg').open || /TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName)) return;
+  if (e.key === 'Escape') closeViewer(); else if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1);
+});
+
+// ---------- agent prompt ----------
+function buildPrompt(picks) {
+  const p = (r) => `${run.dir}/${r.file}`;
+  const want = run.features?.trim() ? `\n\nWhat I originally asked for in the redesign: ${run.features.trim()}` : '';
+  const rules = `\n\nGuidelines:\n- First read the design file(s) in full and look at how my site's front page is currently built.\n- Implement the result in this codebase's own framework, components and styling conventions rather than pasting the raw HTML in.\n- Keep all existing content, links, routes, forms, analytics and SEO metadata working unless the design clearly replaces them.\n- Reuse my existing assets where the design references the same images.\n- Tell me about anything in the design you could not carry over, or content it invented that I should check.`;
+  if (picks.length === 1) {
+    const r = picks[0];
+    return `I want to redesign the front page of my website (${run.url}). I had several AI models produce standalone HTML mockups and picked my favorite, made by ${r.name}:\n\n${p(r)}\n\nRebuild my site's front page to match this design.${r.notes?.trim() ? `\n\nMy notes on it: ${r.notes.trim()}` : ''}${want}${rules}`;
+  }
+  const fav = picks.filter((r) => r.favorite);
+  const lines = picks.map((r, i) => `${i + 1}. ${p(r)} (by ${r.name})${r.favorite ? ' — FAVORITE' : ''}\n   ${r.notes?.trim() ? 'What I like: ' + r.notes.trim().replace(/\n+/g, ' ') : 'No specific notes.'}`).join('\n');
+  const base = fav.length === 1
+    ? `Use the FAVORITE as the base design, and work in the parts I called out from the others so the result feels like one coherent page.`
+    : `Combine the parts I called out from each into one coherent front page with a single consistent visual style. Where they conflict, prefer the designs marked FAVORITE.`;
+  return `I want to redesign the front page of my website (${run.url}). I had several AI models produce standalone HTML mockups. These are the ones I like and what I like about each:\n\n${lines}\n\n${base}${want}${rules}`;
+}
+function showPrompt() {
+  const done = doneResults();
+  let picks = done.filter((r) => r.favorite || r.notes?.trim());
+  const note = !picks.length;
+  if (note) picks = done;
+  $('promptText').value = buildPrompt(picks);
+  $('promptDlg').querySelector('p').textContent = (note ? 'Tip: favorite designs or add notes on them first, and this prompt will focus on just those. ' : '') + 'Paste this into Claude Code, Cursor, or whichever agent works on your site\'s codebase. Edit freely first.';
+  $('promptDlg').showModal();
+}
+$('promptClose').onclick = () => $('promptDlg').close();
+$('promptCopy').onclick = () => copy($('promptText').value, 'Prompt copied');
+
+// ---------- boot ----------
+window.addEventListener('hashchange', () => openRun(location.hash.slice(1)));
+(async () => {
+  api('/api/config').then((c) => { $('keyBanner').hidden = c.hasKey; });
+  openRun(location.hash.slice(1));
+  try { models = await api('/api/models'); renderModels(); renderPicked(); }
+  catch (e) { $('models').replaceChildren(el('div', { class: 'hint', style: 'padding:10px;color:var(--bad)' }, 'Could not load the model list: ' + e.message)); }
+  setInterval(() => { if (active()) renderRun(); }, 1000);
+})();
+</script>
+</body>
+</html>
