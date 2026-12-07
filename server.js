@@ -4,6 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { research } = require('./lib/research');
 
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch {}
@@ -17,6 +18,8 @@ const RUNS_DIR = path.join(__dirname, 'runs');
 const MAX_OUTPUT_TOKENS = +process.env.MAX_OUTPUT_TOKENS || 128000;
 const MODEL_IDLE_TIMEOUT_MS = 5 * 60 * 1000; // no bytes at all from the provider for this long
 const MODEL_TIMEOUT_MS = 20 * 60 * 1000; // hard ceiling per model
+// How much source of earlier designs a critique round may carry, so models can see what the feedback refers to.
+const CRITIQUE_SOURCE_CHARS = +process.env.CRITIQUE_SOURCE_CHARS || 300_000;
 const SYSTEM =
   'You are a world-class web designer and front-end developer. You produce complete, polished, production-quality single-file HTML pages with a distinctive point of view.';
 
@@ -28,6 +31,9 @@ for (const d of fs.readdirSync(RUNS_DIR)) {
   try {
     const run = JSON.parse(fs.readFileSync(path.join(RUNS_DIR, d, 'run.json'), 'utf8'));
     run.dir = path.join(RUNS_DIR, d);
+    run.rounds ||= [];
+    for (const r of run.results) { r.round ||= 1; r.id ||= `${r.round}|${r.model}`; r.rating ||= 0; }
+    run.round = Math.max(1, ...run.results.map((r) => r.round));
     if (run.status !== 'done' && run.status !== 'error') {
       run.status = run.results.some((r) => r.status === 'done') ? 'done' : 'error';
       run.error ||= 'Interrupted (server was restarted)';
@@ -110,7 +116,7 @@ async function generate(run, r, prompt) {
   let text = '';
   let finish = null;
   const store = async (out, truncated) => {
-    r.file = slug(r.model.replace(/\//g, '--')) + '.html';
+    r.file = (r.round > 1 ? `r${r.round}-` : '') + slug(r.model.replace(/\//g, '--')) + '.html';
     await fsp.writeFile(path.join(run.dir, r.file), out.html);
     r.truncated = truncated;
     r.status = 'done';
@@ -169,21 +175,97 @@ async function generate(run, r, prompt) {
   save(run);
 }
 
+const label = (r) => `Round ${r.round} · ${r.name}`;
+const fenced = (html) => '```html\n' + html.trim() + '\n```';
+
+// Turns the owner's ratings and comments into the prompt for the next round. Feedback from every round is included;
+// the source of the designs it refers to is attached, best rated first, until the size budget runs out.
+async function buildCritiquePrompt(run, basis, round, overall) {
+  const done = run.results.filter((r) => r.status === 'done' && r.file);
+  const reviewed = done.filter((r) => r.rating || r.notes?.trim());
+  const order = [
+    ...reviewed.filter((r) => r.round === basis).sort((a, b) => b.rating - a.rating),
+    ...reviewed.filter((r) => r.round !== basis && r.rating >= 4).sort((a, b) => b.rating - a.rating || b.round - a.round),
+  ];
+  const source = new Map();
+  let left = CRITIQUE_SOURCE_CHARS;
+  for (const r of order) {
+    const html = await fsp.readFile(path.join(run.dir, r.file), 'utf8').catch(() => '');
+    if (!html || html.length > left) continue;
+    left -= html.length;
+    source.set(r.id, html);
+  }
+  const entry = (r) => [
+    `#### ${label(r)}: ${r.rating ? `rated ${r.rating}/5` : 'not rated'}${r.truncated ? ' (this page was cut off before it finished)' : ''}`,
+    r.notes?.trim() ? `Owner's comments: ${r.notes.trim()}` : 'The owner left no written comments on this one.',
+    source.has(r.id) ? `Its source:\n\n${fenced(source.get(r.id))}` : '(Source not included.)',
+  ].join('\n\n');
+  const out = [];
+  if (overall.trim()) out.push(`### The owner's overall comments\n\n${overall.trim()}`);
+  const now = reviewed.filter((r) => r.round === basis).sort((a, b) => b.rating - a.rating);
+  if (now.length) out.push(`### Round ${basis} designs, which the owner has just reviewed\n\n` + now.map(entry).join('\n\n'));
+  const silent = done.filter((r) => r.round === basis && !reviewed.includes(r)).length;
+  if (silent) out.push(`${silent} other round ${basis} design${silent > 1 ? 's' : ''} got no rating or comment.`);
+  const before = reviewed.filter((r) => r.round !== basis).sort((a, b) => b.round - a.round || b.rating - a.rating);
+  if (before.length) out.push('### Feedback on designs from other rounds\n\n' + before.map(entry).join('\n\n'));
+  for (const c of run.rounds) if (c.overall?.trim()) out.push(`### The owner's overall comments when reviewing round ${c.basis}\n\n${c.overall.trim()}`);
+
+  const base = await fsp.readFile(path.join(run.dir, 'prompt.md'), 'utf8');
+  const template = await fsp.readFile(path.join(__dirname, 'prompt-critique.md'), 'utf8');
+  const prompt = base + '\n\n' + template.split('{{round}}').join(String(round)).split('{{critique}}').join(out.join('\n\n'));
+  return { prompt, included: [...source.keys()] };
+}
+
+// The prompt one result is generated from: the run's brief, plus a creative seed in round 1 or the critique in later rounds.
+async function promptFor(run, r) {
+  if (r.round <= 1) {
+    const prompt = await fsp.readFile(path.join(run.dir, 'prompt.md'), 'utf8');
+    const seed = r.seed && await fsp.readFile(path.join(__dirname, 'prompt-seed.md'), 'utf8').catch(() => '');
+    return seed ? prompt + '\n\n' + seed.split('{{seed}}').join(r.seed) : prompt;
+  }
+  let prompt = await fsp.readFile(path.join(run.dir, `prompt-r${r.round}.md`), 'utf8');
+  const info = run.rounds.find((c) => c.round === r.round);
+  const own = info && run.results.find((x) => x.model === r.model && x.round === info.basis && x.status === 'done' && x.file);
+  prompt += '\n\n### Your own previous design\n\n';
+  if (!own) prompt += 'You did not have a design in the round that was reviewed, so you come to this fresh.';
+  else if (info.included.includes(own.id)) prompt += `"${label(own)}" above is your own design from the round that was reviewed.`;
+  else {
+    const html = await fsp.readFile(path.join(run.dir, own.file), 'utf8').catch(() => '');
+    prompt += `"${label(own)}" was your own design in the round that was reviewed${own.rating ? `, rated ${own.rating}/5` : ' (the owner did not rate it)'}.` +
+      (html && html.length < 200_000 ? ` Its source:\n\n${fenced(html)}` : '');
+  }
+  return prompt;
+}
+
 async function generateAll(run, results) {
-  const prompt = await fsp.readFile(path.join(run.dir, 'prompt.md'), 'utf8');
   run.status = 'generating';
   save(run);
   await getModels().catch(() => {});
-  await Promise.all(results.map((r) => generate(run, r, prompt)));
+  await Promise.all(results.map(async (r) => {
+    let prompt;
+    try { prompt = await promptFor(run, r); } catch (e) { r.status = 'error'; r.error = `Could not build the prompt: ${e.message}`; save(run); return; }
+    await generate(run, r, prompt);
+  }));
   if (!run.results.some((r) => r.status === 'running' || r.status === 'pending')) {
     run.status = 'done';
     save(run);
   }
 }
 
-function newResult(model) {
+function newResult(model, round = 1) {
   const info = modelCache.list.find((m) => m.id === model);
-  return { model, name: info?.name || model, status: 'pending', file: null, chars: 0, error: null, favorite: false, notes: '' };
+  return {
+    id: `${round}|${model}`, round, model, name: info?.name || model, status: 'pending', file: null, chars: 0, error: null,
+    favorite: false, rating: 0, notes: '',
+    // Models cannot be random on their own, so each first-round design gets its own seed to take its direction from.
+    seed: round === 1 ? crypto.randomBytes(30).toString('base64url') : undefined,
+  };
+}
+
+function applyFeedback(r, b) {
+  if (typeof b.favorite === 'boolean') r.favorite = b.favorite;
+  if (typeof b.notes === 'string') r.notes = b.notes.slice(0, 5000);
+  if (Number.isInteger(b.rating) && b.rating >= 0 && b.rating <= 5) r.rating = b.rating;
 }
 
 async function startRun({ url, features, models }) {
@@ -194,7 +276,7 @@ async function startRun({ url, features, models }) {
   const id = now.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15) + '-' + slug(host);
   const run = {
     id, url, features, createdAt: now.toISOString(), status: 'researching', step: 'Starting', error: null,
-    dir: path.join(RUNS_DIR, id), research: null, results: models.map(newResult),
+    dir: path.join(RUNS_DIR, id), research: null, round: 1, rounds: [], results: models.map((m) => newResult(m)),
   };
   await fsp.mkdir(run.dir, { recursive: true });
   runs.set(id, run);
@@ -285,14 +367,18 @@ const server = http.createServer(async (req, res) => {
       if (!KEY()) return send(res, 400, { error: 'OPENROUTER_API_KEY is not set. Add it to .env and restart.' });
       if (!fs.existsSync(path.join(run.dir, 'prompt.md'))) return send(res, 400, { error: 'This run has no saved research to reuse.' });
       const b = await readJson(req);
+      const round = Number.isInteger(b.round) && b.round >= 1 && b.round <= run.round ? b.round : run.round;
       const todo = [];
-      for (const model of new Set(Array.isArray(b.models) ? b.models : [])) {
+      const queue = (r) => { if (r.status !== 'running' && r.status !== 'pending' && !todo.includes(r)) { r.status = 'pending'; todo.push(r); } };
+      for (const id of Array.isArray(b.ids) ? b.ids : []) { // retry existing results
+        const r = run.results.find((x) => x.id === id);
+        if (r) queue(r);
+      }
+      for (const model of new Set(Array.isArray(b.models) ? b.models : [])) { // add models to a round
         if (typeof model !== 'string') continue;
-        let r = run.results.find((x) => x.model === model);
-        if (r && (r.status === 'running' || r.status === 'pending')) continue;
-        if (!r) { r = newResult(model); run.results.push(r); }
-        r.status = 'pending';
-        todo.push(r);
+        let r = run.results.find((x) => x.model === model && x.round === round);
+        if (!r) { r = newResult(model, round); r.status = 'error'; run.results.push(r); }
+        queue(r);
       }
       if (todo.length) generateAll(run, todo);
       return send(res, 200, run);
@@ -300,12 +386,40 @@ const server = http.createServer(async (req, res) => {
     if ((m = p.match(/^\/api\/runs\/([\w.-]+)\/feedback$/)) && req.method === 'POST') {
       const run = runs.get(m[1]);
       const b = await readJson(req);
-      const r = run?.results.find((x) => x.model === b.model);
+      const r = run?.results.find((x) => x.id === b.id);
       if (!r) return send(res, 404, { error: 'Not found' });
-      if (typeof b.favorite === 'boolean') r.favorite = b.favorite;
-      if (typeof b.notes === 'string') r.notes = b.notes.slice(0, 5000);
+      applyFeedback(r, b);
       await save(run);
       return send(res, 200, { ok: true });
+    }
+    // Submit the owner's critique of a round: every rating and comment so far becomes the brief for a new round.
+    if ((m = p.match(/^\/api\/runs\/([\w.-]+)\/critique$/)) && req.method === 'POST') {
+      const run = runs.get(m[1]);
+      if (!run) return send(res, 404, { error: 'Run not found' });
+      if (!KEY()) return send(res, 400, { error: 'OPENROUTER_API_KEY is not set. Add it to .env and restart.' });
+      if (run.status === 'researching' || run.status === 'generating') return send(res, 400, { error: 'Wait for the current designs to finish first.' });
+      if (!fs.existsSync(path.join(run.dir, 'prompt.md'))) return send(res, 400, { error: 'This run has no saved research to reuse.' });
+      const b = await readJson(req);
+      for (const f of Array.isArray(b.feedback) ? b.feedback : []) {
+        const r = run.results.find((x) => x.id === f?.id);
+        if (r) applyFeedback(r, f);
+      }
+      const basis = Number.isInteger(b.round) && b.round >= 1 && b.round <= run.round ? b.round : run.round;
+      const overall = typeof b.overall === 'string' ? b.overall.slice(0, 10000) : '';
+      const done = run.results.filter((r) => r.status === 'done');
+      if (!overall.trim() && !done.some((r) => r.rating || r.notes?.trim())) return send(res, 400, { error: 'Rate or comment on at least one design, or write an overall comment.' });
+      let models = [...new Set(Array.isArray(b.models) ? b.models.filter((x) => typeof x === 'string') : [])];
+      if (!models.length) models = [...new Set(run.results.filter((r) => r.round === basis).map((r) => r.model))];
+      await getModels().catch(() => {});
+      const round = run.round + 1;
+      const { prompt, included } = await buildCritiquePrompt(run, basis, round, overall);
+      await fsp.writeFile(path.join(run.dir, `prompt-r${round}.md`), prompt);
+      run.rounds.push({ round, basis, overall, included, createdAt: new Date().toISOString() });
+      run.round = round;
+      const todo = models.map((model) => newResult(model, round));
+      run.results.push(...todo);
+      generateAll(run, todo);
+      return send(res, 200, run);
     }
     if ((m = p.match(/^\/runs\/([\w.-]+)\/([\w.-]+\.(html|md))$/)) && req.method === 'GET') {
       const run = runs.get(m[1]);
