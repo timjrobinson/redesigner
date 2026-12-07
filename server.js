@@ -12,8 +12,11 @@ const PORT = +process.env.PORT || 4477;
 const API = (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/$/, '');
 const KEY = () => (process.env.OPENROUTER_API_KEY || '').trim();
 const RUNS_DIR = path.join(__dirname, 'runs');
-const MAX_OUTPUT_TOKENS = 32000;
-const MODEL_TIMEOUT_MS = 20 * 60 * 1000;
+// Reasoning tokens count against max_tokens, so this has to leave room for a model's thinking as well as the page.
+// It is a ceiling rather than "the model's maximum" because OpenRouter checks your credit against max_tokens up front.
+const MAX_OUTPUT_TOKENS = +process.env.MAX_OUTPUT_TOKENS || 128000;
+const MODEL_IDLE_TIMEOUT_MS = 5 * 60 * 1000; // no bytes at all from the provider for this long
+const MODEL_TIMEOUT_MS = 20 * 60 * 1000; // hard ceiling per model
 const SYSTEM =
   'You are a world-class web designer and front-end developer. You produce complete, polished, production-quality single-file HTML pages with a distinctive point of view.';
 
@@ -36,7 +39,17 @@ for (const d of fs.readdirSync(RUNS_DIR)) {
   } catch {}
 }
 
-const save = (run) => fsp.writeFile(path.join(run.dir, 'run.json'), JSON.stringify(run, null, 2)).catch(() => {});
+// Saves are queued per run and written atomically: overlapping writeFile calls on one path can interleave and corrupt it.
+const saving = new Map();
+function save(run) {
+  const file = path.join(run.dir, 'run.json');
+  const next = (saving.get(run.id) || Promise.resolve()).then(async () => {
+    await fsp.writeFile(file + '.tmp', JSON.stringify(run, null, 2));
+    await fsp.rename(file + '.tmp', file);
+  }).catch(() => {});
+  saving.set(run.id, next);
+  return next;
+}
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
 
 // ---------- models ----------
@@ -89,12 +102,25 @@ async function generate(run, r, prompt) {
     const max = Math.floor(Math.min(info.maxOut, MAX_OUTPUT_TOKENS, room));
     if (max > 1000) body.max_tokens = max;
   }
+  const ac = new AbortController();
+  let timedOut = false;
+  const abort = () => { timedOut = true; ac.abort(); };
+  const hard = setTimeout(abort, MODEL_TIMEOUT_MS);
+  let idle = setTimeout(abort, MODEL_IDLE_TIMEOUT_MS);
+  let text = '';
+  let finish = null;
+  const store = async (out, truncated) => {
+    r.file = slug(r.model.replace(/\//g, '--')) + '.html';
+    await fsp.writeFile(path.join(run.dir, r.file), out.html);
+    r.truncated = truncated;
+    r.status = 'done';
+  };
   try {
     const res = await fetch(`${API}/chat/completions`, {
       method: 'POST',
       headers: { authorization: `Bearer ${KEY()}`, 'content-type': 'application/json', 'x-title': 'Redesigner' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
+      signal: ac.signal,
     });
     if (!res.ok) {
       const t = await res.text();
@@ -104,9 +130,9 @@ async function generate(run, r, prompt) {
     }
     const dec = new TextDecoder();
     let buf = '';
-    let text = '';
-    let finish = null;
     for await (const chunk of res.body) {
+      clearTimeout(idle);
+      idle = setTimeout(abort, MODEL_IDLE_TIMEOUT_MS);
       buf += dec.decode(chunk, { stream: true });
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
@@ -127,13 +153,16 @@ async function generate(run, r, prompt) {
     }
     const out = extractHtml(text);
     if (!out) throw new Error(text.trim() ? `Model replied without an HTML page: "${text.trim().slice(0, 200)}"` : `Model returned an empty response (finish reason: ${finish || 'unknown'})`);
-    r.file = slug(r.model.replace(/\//g, '--')) + '.html';
-    await fsp.writeFile(path.join(run.dir, r.file), out.html);
-    r.truncated = out.truncated || finish === 'length';
-    r.status = 'done';
+    await store(out, out.truncated || finish === 'length');
   } catch (e) {
-    r.status = 'error';
-    r.error = e.name === 'TimeoutError' ? 'Timed out' : e.message;
+    const msg = timedOut ? 'Timed out' : e.message;
+    // Keep whatever page had streamed in before the failure; it shows as cut off and can be retried.
+    const partial = text.length > 2000 && extractHtml(text);
+    if (partial) await store(partial, true).then(() => { r.error = `Incomplete: ${msg}`; }, () => {});
+    if (r.status !== 'done') { r.status = 'error'; r.error = msg; }
+  } finally {
+    clearTimeout(hard);
+    clearTimeout(idle);
   }
   delete r.thinking;
   r.ms = Date.now() - r.startedAt;

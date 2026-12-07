@@ -283,7 +283,7 @@ function renderRun() {
   if (!head) { head = el('div', { class: 'head' }); const grid = el('div', { class: 'grid' }); main.replaceChildren(head, grid); }
   const grid = main.querySelector('.grid');
   const done = run.results.filter((r) => r.status === 'done').length;
-  const failed = run.results.filter((r) => r.status === 'error').map((r) => r.model);
+  const failed = run.results.filter((r) => r.status === 'error' || (r.status === 'done' && r.truncated)).map((r) => r.model);
   const cost = run.results.reduce((s, r) => s + (r.cost || 0), 0);
   const status = run.status === 'researching' ? `Researching the site… ${run.step || ''}` :
     run.status === 'generating' ? `Generating: ${done} of ${run.results.length} finished` : `${done} of ${run.results.length} designs`;
@@ -291,7 +291,7 @@ function renderRun() {
     el('div', { class: 'run-head' },
       el('h1', {}, run.title || run.url),
       el('div', { class: 'actions' },
-        failed.length > 0 && !active() && run.research ? el('button', { class: 'btn', onclick: () => regenerate(failed) }, `Retry ${failed.length} failed`) : null,
+        failed.length > 0 && !active() && run.research ? el('button', { class: 'btn', onclick: () => regenerate(failed) }, `Retry ${failed.length} failed or cut off`) : null,
         selected.size && !active() && run.research ? el('button', { class: 'btn', title: 'Run the models currently ticked in the sidebar against this same research', onclick: addSelected }, 'Add selected models') : null,
         done ? el('button', { class: 'btn on', onclick: () => showPrompt() }, 'Agent prompt') : null)),
     el('div', { class: 'run-meta' },
