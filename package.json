@@ -2,7 +2,27 @@
   "name": "redesigner",
   "version": "1.0.0",
   "description": "Send your website to many AI models at once and compare their front page redesigns.",
+  "keywords": [
+    "web-design",
+    "redesign",
+    "openrouter",
+    "llm",
+    "ai",
+    "model-comparison"
+  ],
+  "author": "Tim Robinson",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/timjrobinson/redesigner.git"
+  },
+  "homepage": "https://github.com/timjrobinson/redesigner#readme",
+  "bugs": "https://github.com/timjrobinson/redesigner/issues",
   "private": true,
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=20.12" }
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20.12"
+  }
 }

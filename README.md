@@ -2,9 +2,17 @@
 
 Give it your website URL and what you want from a new version. It researches your site, sends the same brief to every OpenRouter model you pick, and each one builds a complete single-file front page. Compare them side by side, then hand your favorite (or the best parts of several) to your coding agent.
 
+![The Redesigner dashboard after a run: ten models' front page redesigns of the same site, shown as thumbnails with time and cost](docs/dashboard.png)
+
+- **Bring your own key.** One [OpenRouter](https://openrouter.ai) key gives you every model they list.
+- **Runs on your machine.** A small local Node server with no dependencies and no build step.
+- **Real content.** Models are given your site's actual copy, links, images, colours and fonts, and are told not to invent the rest.
+
 ## Setup
 
 ```bash
+git clone https://github.com/timjrobinson/redesigner.git
+cd redesigner
 cp .env.example .env      # then add your OpenRouter key: https://openrouter.ai/keys
 npm start                 # opens on http://localhost:4477
 ```
@@ -33,3 +41,13 @@ You can also retry failed models, or tick more models and press **Add selected m
 - Sites that render entirely with JavaScript give the crawler little text to read. You will see a warning on the run; describing the site in the "what do you want" box helps.
 - Cost depends on the models: each receives the brief (roughly 5–15k tokens) and writes a page (roughly 5–20k tokens), plus whatever it spends thinking. Critique rounds cost more to send, because each model also reads the earlier designs you gave feedback on. The run header shows what was actually spent.
 - Generated pages are untrusted model output, so they are served sandboxed and cannot touch the Redesigner API. The server only listens on localhost.
+- Your OpenRouter key stays in `.env` on your machine and is only sent to OpenRouter. The content crawled from the site you enter, and your notes, are sent to OpenRouter and on to the providers of the models you select.
+- The crawler makes about a dozen ordinary requests per run. Point it at sites you own or have permission to work on.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE)
