@@ -361,7 +361,7 @@ function renderRun() {
         critic && r.status === 'done' ? el('div', { class: 'crit' },
           el('div', { class: 'rate' }),
           el('textarea', { placeholder: 'What works, what doesn\'t, what to keep or drop next round…', 'aria-label': `Critique of ${r.name}`,
-            oninput: (e) => { byId(r.id).notes = e.target.value; updateCritSum(); }, onblur: () => sendFeedback(r.id, { notes: byId(r.id).notes || '' }) })) : null);
+            oninput: (e) => { byId(r.id).notes = e.target.value; updateCritSum(); }, onblur: () => sendFeedback(r.id, { notes: byId(r.id).notes || '' }) })) : '');
     }
     const rate = card.querySelector('.rate');
     if (rate) fillRate(rate, r);
